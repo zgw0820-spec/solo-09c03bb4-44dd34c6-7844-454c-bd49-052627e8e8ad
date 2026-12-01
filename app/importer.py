@@ -15,6 +15,11 @@ from .solver import MAX_ENDPOINTS, MAX_ZONES, ValidationError
 
 DEFAULT_CAPACITY = 100.0
 DEFAULT_RATE = 50.0
+# 超时重试演练模式的端点后端默认参数：
+# service_ms   —— 模拟后端处理一笔请求的耗时（毫秒）
+# max_inflight —— 该端点同时接单的最大在途数（名额，满员即拒接）
+DEFAULT_SERVICE_MS = 800.0
+DEFAULT_MAX_INFLIGHT = 2
 
 
 def _pick_zone(ep: dict) -> str:
@@ -114,6 +119,9 @@ def initial_state(parsed: List[dict], zones: List[str]) -> dict:
                 "zone": e["zone"],
                 "capacity": float(e["capacity"]),
                 "ready": bool(e["ready"]),
+                # 试发模式后端参数（不参与路由求解，改动不触发代际重算）
+                "service_ms": DEFAULT_SERVICE_MS,
+                "max_inflight": DEFAULT_MAX_INFLIGHT,
             }
             for e in parsed
         ],

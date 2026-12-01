@@ -210,6 +210,41 @@ class Store:
             self._last_solved_generation = None
             self._last_completed_generation = None
 
+    # ---------- 试发模式后端参数（处理耗时 / 最大在途数） ----------
+
+    def update_lab_settings(self, items: List[dict]) -> dict:
+        """更新各端点的模拟处理耗时与最大在途数。
+
+        这两个参数只服务于超时重试 / 在途挤占演练，不是路由求解输入，
+        因此**不递增 generation、不作废 hints、不触发重算**；
+        已在途的尝试按接单时捕获的 service_ms 跑完，新参数只影响之后的
+        派发与准入（最大在途数立即按新值判定）。
+        """
+        with self._lock:
+            if self._state is None:
+                raise ValidationError("尚未导入 EndpointSlice")
+            by_id = {e["id"]: e for e in self._state["endpoints"]}
+            for item in items:
+                eid = item.get("endpoint_id")
+                ep = by_id.get(eid) if isinstance(eid, str) else None
+                if ep is None:
+                    raise ValidationError(f"未知端点: {eid}")
+                if "service_ms" in item and item["service_ms"] is not None:
+                    v = item["service_ms"]
+                    if isinstance(v, bool) or not isinstance(v, (int, float)):
+                        raise ValidationError(f"端点 {eid} 的处理耗时必须是数字（毫秒）")
+                    if v < 0 or v > 60000:
+                        raise ValidationError(f"端点 {eid} 的处理耗时需在 0~60000 ms 之间")
+                    ep["service_ms"] = float(v)
+                if "max_inflight" in item and item["max_inflight"] is not None:
+                    v = item["max_inflight"]
+                    if isinstance(v, bool) or not isinstance(v, int):
+                        raise ValidationError(f"端点 {eid} 的最大在途数必须是整数")
+                    if v < 0 or v > 1000:
+                        raise ValidationError(f"端点 {eid} 的最大在途数需在 0~1000 之间")
+                    ep["max_inflight"] = int(v)
+            return self.snapshot()
+
     # ---------- 试发请求 ----------
 
     async def simulate(self, source_zone: str, count: int) -> dict:

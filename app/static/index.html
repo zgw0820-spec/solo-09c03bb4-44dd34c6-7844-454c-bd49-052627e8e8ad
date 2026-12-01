@@ -106,12 +106,67 @@
   .loadbar > span.hot { background: var(--red); }
   .empty { color: var(--muted); padding: 30px; text-align: center; }
   code { background: var(--bg); padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+  /* ---- 超时重试 / 在途名额演练 ---- */
+  .lab-stats { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .lab-stat {
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
+    padding: 6px 12px; font-size: 12px; color: var(--muted);
+  }
+  .lab-stat b { color: var(--text); font-size: 15px; margin-left: 4px; }
+  .lab-stat.hot b { color: var(--red); }
+  .lab-stat.ok b { color: var(--green); }
+  .lab-stat.warn b { color: var(--amber); }
+  .infl-cell { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .infl-badge {
+    display: inline-block; min-width: 52px; text-align: center; padding: 1px 8px;
+    border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--panel2);
+    border: 1px solid var(--line); color: var(--text);
+  }
+  .infl-badge.full { background: rgba(248,113,113,.18); border-color: var(--red); color: var(--red); }
+  .infl-badge.busy { background: rgba(251,191,36,.14); border-color: rgba(251,191,36,.5); color: var(--amber); }
+  .req-card {
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 10px 0;
+    background: var(--bg);
+  }
+  .req-card.ongoing { border-color: rgba(56,189,248,.45); }
+  .req-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .req-id { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: var(--muted); }
+  .req-note { color: var(--muted); font-size: 12px; width: 100%; }
+  .att-list { margin: 8px 0 2px; display: flex; flex-direction: column; gap: 6px; }
+  .att-row {
+    display: grid; grid-template-columns: 42px 1fr auto; gap: 10px; align-items: center;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+    font-size: 12.5px;
+  }
+  .att-no {
+    width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center;
+    justify-content: center; font-weight: 700; background: var(--panel2); border: 1px solid var(--line);
+  }
+  .att-main { min-width: 0; }
+  .att-target { font-weight: 600; }
+  .att-meta { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+  .att-state { text-align: right; white-space: nowrap; }
+  .tag-late {
+    display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; background: rgba(167,139,250,.16); color: var(--violet);
+  }
+  .spin {
+    display: inline-block; width: 10px; height: 10px; border: 2px solid rgba(251,191,36,.35);
+    border-top-color: var(--amber); border-radius: 50%; animation: labspin .8s linear infinite;
+    vertical-align: -1px; margin-right: 4px;
+  }
+  @keyframes labspin { to { transform: rotate(360deg); } }
+  .lab-hint {
+    background: rgba(56,189,248,.07); border: 1px solid rgba(56,189,248,.3);
+    border-radius: 8px; padding: 9px 12px; font-size: 12.5px; color: #bae6fd; margin-top: 10px;
+  }
+  .lab-round { font-size: 11.5px; color: var(--muted); font-family: ui-monospace, monospace; }
 </style>
 </head>
 <body>
 <header>
   <h1>☸ Kubernetes Service 拓扑路由演练</h1>
-  <span class="sub">EndpointSlice 导入 · 最低跨区速率 hints 求解 · 就绪态代际守卫 · 试发落点观测</span>
+  <span class="sub">EndpointSlice 导入 · 最低跨区 hints 求解 · 就绪态代际守卫 · 批量落点回放 · 超时重试 / 在途名额挤占试发</span>
 </header>
 
 <main>
@@ -159,6 +214,45 @@
       <span class="muted">hints 模式按该区归属端点轮转；兜底模式按全体就绪端点轮转</span>
     </div>
     <div id="simBox" style="margin-top:14px"></div>
+  </div>
+
+  <div class="card" style="margin-top:18px" id="labCard">
+    <h2>⑥ 超时重试 · 在途名额试发模式（值班演练：重试会不会挤满后端）</h2>
+    <div class="row">
+      <label>来源区
+        <select id="labZone"></select>
+      </label>
+      <label>每次尝试等待时长
+        <input type="number" id="labWait" value="600" min="10" max="10000" step="50" style="width:120px" /> ms
+      </label>
+      <label class="row" style="gap:6px;cursor:pointer">
+        <span class="switch"><input type="checkbox" id="labRetry" checked /><span class="slider"></span></span>
+        超时换端点重试一次
+      </label>
+      <button id="btnLabSend">发一笔请求</button>
+      <span class="lab-round" id="labRound"></span>
+    </div>
+    <div class="lab-hint">
+      演练模型：每次尝试按<b>当时</b>生效的 hints / 兜底路由选一个端点；端点在途数达到
+      <b>最大在途数</b>时选中即<b>立即拒接</b>。等待超过“等待时长”判定该次尝试超时；
+      开启重试且当前路由还有别的候选端点时，<b>换一个端点重试一次</b>。
+      注意：超时的旧尝试在后端仍会按“处理耗时”跑完并<b>继续占用名额</b>，迟到回复不会改写请求结论。
+      等待期间可继续并发点“发一笔请求”，也可在卡片③切换就绪态。
+      建议玩法：把某区两个端点处理耗时调到 <code>1500</code>ms、等待 <code>200</code>ms、
+      最大在途 <code>1~3</code>，重试开，连发多笔，观察在途叠加与满员拒接。
+    </div>
+
+    <h3>各端点处理耗时 / 最大在途数 / 当前在途</h3>
+    <div id="labEpBox"><div class="empty">导入 EndpointSlice 后可设置演练参数</div></div>
+    <div class="row" style="margin-top:10px">
+      <button id="btnLabSettings">应用演练参数</button>
+      <span class="muted">演练参数不参与路由求解，应用后不会清空 hints、不触发重算；已在途尝试按接单时的耗时跑完</span>
+    </div>
+
+    <div class="lab-stats" id="labStats"></div>
+
+    <h3>请求结论与逐次尝试（实时刷新）</h3>
+    <div id="labReqBox"><div class="empty">尚未发过请求。选择来源区后点“发一笔请求”，可连续并发发送。</div></div>
   </div>
 </main>
 
@@ -417,6 +511,225 @@ $("btnSim").onclick = async () => {
         <span class="${l.cross_zone ? "cross" : "local"}">${l.cross_zone ? "↔" : "✓"}</span></span>`).join("")}</div>`;
   } catch (e) { toast(e.message); }
 };
+
+// ---------- ⑥ 超时重试 · 在途名额试发模式 ----------
+let labRoundId = null;
+
+const LAB_CONCL_META = {
+  success: ["green", "成功"],
+  timeout_failed: ["red", "超时失败"],
+  rejected: ["red", "满员拒接"],
+  no_route: ["violet", "无候选路由"],
+  superseded: ["", "新一轮终止"],
+};
+const LAB_ATT_META = {
+  inflight: ["amber", "等待回复中"],
+  success: ["green", "按时成功"],
+  timeout: ["red", "客户端超时"],
+  rejected: ["red", "立即拒接"],
+  no_route: ["violet", "无候选"],
+};
+
+function escapeHtml(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+async function labPoll() {
+  try {
+    renderLab(await api("/api/lab/state"));
+  } catch (e) { /* 网络抖动时保留旧画面，下轮再试 */ }
+}
+
+function renderLab(l) {
+  const sendBtn = $("btnLabSend");
+  if (!l.loaded) {
+    labRoundId = null;
+    $("labRound").textContent = "";
+    $("labZone").innerHTML = "";
+    $("labEpBox").innerHTML = `<div class="empty">导入 EndpointSlice 后可设置各端点处理耗时与最大在途数</div>`;
+    $("labStats").innerHTML = "";
+    $("labReqBox").innerHTML = `<div class="empty">尚未导入演练数据。</div>`;
+    sendBtn.disabled = true;
+    return;
+  }
+  sendBtn.disabled = false;
+
+  const zsel = $("labZone");
+  const zsig = l.zones.join("|");
+  if (zsel.dataset.sig !== zsig) {
+    const cur = zsel.value;
+    zsel.innerHTML = l.zones.map((z) => `<option value="${escapeHtml(z)}">${escapeHtml(z)}</option>`).join("");
+    if (l.zones.includes(cur)) zsel.value = cur;
+    zsel.dataset.sig = zsig;
+  }
+  $("labRound").textContent =
+    `轮次 ${l.round_id}（${l.round_reason === "import" ? "重新导入开启" : "重置开启"}）· 服务时钟 +${(l.now_ms / 1000).toFixed(1)}s`;
+
+  renderLabEndpoints(l);
+  renderLabStats(l);
+  renderLabRequests(l);
+  labRoundId = l.round_id;
+}
+
+function renderLabEndpoints(l) {
+  const box = $("labEpBox");
+  // 仅在轮次切换 / 首次渲染时重建输入框；轮询只更新在途计数，避免打断输入
+  if (box.dataset.round !== l.round_id || !box.querySelector("table")) {
+    box.dataset.round = l.round_id;
+    box.innerHTML = `<table><thead><tr>
+        <th>端点地址</th><th>所在区</th><th>就绪</th>
+        <th>处理耗时 (ms)</th><th>最大在途数</th><th>当前在途（名额）</th>
+      </tr></thead><tbody>
+      ${l.endpoints.map((e) => `<tr class="${e.ready ? "" : "disabled"}" data-eprow="${escapeHtml(e.id)}">
+        <td><code>${escapeHtml(e.id)}</code></td>
+        <td>${escapeHtml(e.zone)}</td>
+        <td>${e.ready ? '<span class="badge green" data-ready-badge>就绪</span>' : '<span class="badge red" data-ready-badge>已下线</span>'}</td>
+        <td><input type="number" min="0" max="60000" step="50" data-lab-service value="${e.service_ms}" style="width:104px"></td>
+        <td><input type="number" min="0" max="1000" step="1" data-lab-cap value="${e.max_inflight}" style="width:92px"></td>
+        <td class="infl-cell">
+          <span class="infl-badge" data-infl="${escapeHtml(e.id)}">${e.inflight}/${e.max_inflight}</span>
+          <span class="loadbar" data-inflbar="${escapeHtml(e.id)}" style="width:90px;margin-left:8px"><span style="width:0%"></span></span>
+        </td>
+      </tr>`).join("")}
+      </tbody></table>`;
+  }
+  for (const e of l.endpoints) {
+    const idSel = e.id.replace(/"/g, '\\"');
+    const row = box.querySelector(`tr[data-eprow="${idSel}"]`);
+    if (row) {
+      row.classList.toggle("disabled", !e.ready);
+      const readyBadge = row.querySelector("[data-ready-badge]");
+      if (readyBadge) {
+        readyBadge.className = "badge " + (e.ready ? "green" : "red");
+        readyBadge.textContent = e.ready ? "就绪" : "已下线";
+      }
+    }
+    const badge = box.querySelector(`[data-infl="${idSel}"]`);
+    if (badge) {
+      badge.textContent = `${e.inflight}/${e.max_inflight}`;
+      badge.classList.toggle("full", e.max_inflight > 0 && e.inflight >= e.max_inflight);
+      badge.classList.toggle("busy", e.inflight > 0 && e.inflight < e.max_inflight);
+    }
+    const barWrap = box.querySelector(`[data-inflbar="${idSel}"]`);
+    const bar = barWrap && barWrap.querySelector("span");
+    if (bar) {
+      const pct = e.max_inflight > 0 ? Math.min(100, (e.inflight / e.max_inflight) * 100) : (e.inflight > 0 ? 100 : 0);
+      bar.style.width = pct.toFixed(1) + "%";
+      bar.classList.toggle("hot", e.inflight >= e.max_inflight);
+    }
+  }
+}
+
+function renderLabStats(l) {
+  const s = l.stats;
+  const chip = (cls, label, val) => `<span class="lab-stat ${cls}">${label}<b>${val}</b></span>`;
+  $("labStats").innerHTML =
+    chip(s.ongoing ? "warn" : "", "进行中请求", s.ongoing) +
+    chip("ok", "结论成功", s.success) +
+    chip("hot", "超时失败", s.timeout_failed) +
+    chip("hot", "满员拒接", s.rejected) +
+    chip("", "无路由/轮次终止", s.no_route + s.superseded) +
+    chip("warn", "尝试超时", s.timeouts) +
+    chip("hot", "尝试拒接", s.rejections) +
+    chip("", "迟到回复", s.late_replies) +
+    chip(s.inflight_total > 0 ? "warn" : "ok", "当前在途合计", s.inflight_total);
+}
+
+function renderLabAttempt(a, nowMs) {
+  const m = LAB_ATT_META[a.state] || ["", a.state];
+  let stateHtml;
+  if (a.state === "inflight") {
+    const waited = Math.max(0, (nowMs - a.started_at_ms) / 1000);
+    stateHtml = `<span class="badge amber"><span class="spin"></span>等待 ${waited.toFixed(2)}s / ${a.wait_ms}ms</span>`;
+  } else {
+    stateHtml = `<span class="badge ${m[0]}">${m[1]}</span>`;
+  }
+  const route = a.route_mode === "hints"
+    ? `<span class="badge green">当时 hints</span>`
+    : `<span class="badge amber">当时兜底${a.route_reason ? "·" + escapeHtml(a.route_reason) : ""}</span>`;
+  const target = a.endpoint_id
+    ? `<span class="att-target"><code>${escapeHtml(a.endpoint_id)}</code></span> <span class="muted">（${escapeHtml(a.endpoint_zone || "?")} 区）</span>`
+    : `<span class="att-target muted">未选到端点</span>`;
+  const timing = [`等待窗 ${a.wait_ms}ms`];
+  if (a.service_ms != null) timing.push(`后端处理耗时 ${a.service_ms}ms`);
+  if (a.client_done_at_ms != null) timing.push(`客户端 +${(a.client_done_at_ms / 1000).toFixed(2)}s 结案`);
+  if (a.server_done_at_ms != null) timing.push(`后端 +${(a.server_done_at_ms / 1000).toFixed(2)}s 完成`);
+  let admit;
+  if (a.admitted) admit = `占用名额 ${a.inflight_before}→${a.inflight_after}`;
+  else if (a.state === "rejected") admit = `准入时在途 ${a.inflight_before}`;
+  else admit = "未接单";
+  const late = a.late ? `<br><span class="tag-late">迟到回复：后端已处理完成，请求结论不变</span>` : "";
+  const note = a.note ? ` · ${escapeHtml(a.note)}` : "";
+  return `<div class="att-row">
+    <div class="att-no">${a.attempt_no}</div>
+    <div class="att-main">
+      <div>${target} ${route} <span class="stat">gen=${a.generation}</span></div>
+      <div class="att-meta">${timing.join(" · ")} · ${admit}${note}${late}</div>
+    </div>
+    <div class="att-state">${stateHtml}</div>
+  </div>`;
+}
+
+function renderLabRequests(l) {
+  const box = $("labReqBox");
+  if (!l.requests.length) {
+    box.innerHTML = `<div class="empty">尚未发过请求。选择来源区后点“发一笔请求”，可连续并发发送多笔。</div>`;
+    return;
+  }
+  box.innerHTML = l.requests.slice(0, 80).map((r) => {
+    const meta = r.conclusion ? (LAB_CONCL_META[r.conclusion] || ["", r.conclusion]) : ["amber", "进行中"];
+    const age = Math.max(0, (l.now_ms - r.created_at_ms) / 1000);
+    const head = `<div class="req-head">
+      <span class="badge ${meta[0]}">${r.conclusion ? "" : '<span class="spin"></span>'}${meta[1]}</span>
+      <span class="req-id">${r.id}</span>
+      <span class="badge violet">来源区 ${escapeHtml(r.source_zone)}</span>
+      <span class="stat">每次等待 <b>${r.wait_ms}ms</b> · 重试 <b>${r.retry_enabled ? "开" : "关"}</b>
+        · 发出于轮内 +${(r.created_at_ms / 1000).toFixed(1)}s · 已 ${age.toFixed(1)}s</span>
+    </div>`;
+    const atts = `<div class="att-list">${r.attempts.map((a) => renderLabAttempt(a, l.now_ms)).join("")}</div>`;
+    const note = r.note ? `<div class="req-note">结论：${escapeHtml(r.note)}</div>` : "";
+    return `<div class="req-card ${r.conclusion ? "" : "ongoing"}">${head}${atts}${note}</div>`;
+  }).join("");
+}
+
+$("btnLabSend").onclick = async () => {
+  const zone = $("labZone").value;
+  if (!zone) return toast("请先导入 EndpointSlice，并选择来源区");
+  const wait = Number($("labWait").value);
+  if (!Number.isFinite(wait) || wait < 10) return toast("每次尝试等待时长需为 ≥ 10ms 的数字");
+  try {
+    const r = await api("/api/lab/send", {
+      method: "POST",
+      body: JSON.stringify({ source_zone: zone, wait_ms: wait, retry: $("labRetry").checked }),
+    });
+    labPoll();
+    if (r.conclusion === "rejected") toast(`请求 ${r.id}：选中端点满员，首投立即拒接`);
+    else if (r.conclusion === "no_route") toast(`请求 ${r.id}：当前路由无候选端点`);
+  } catch (e) { toast(e.message); }
+};
+
+$("btnLabSettings").onclick = async () => {
+  const settings = [];
+  let bad = "";
+  document.querySelectorAll("#labEpBox tbody tr").forEach((tr) => {
+    const eid = tr.dataset.eprow;
+    const svc = Number(tr.querySelector("[data-lab-service]").value);
+    const cap = Number(tr.querySelector("[data-lab-cap]").value);
+    if (!Number.isFinite(svc) || svc < 0 || svc > 60000) bad = `端点 ${eid} 的处理耗时需在 0~60000 ms 之间`;
+    if (!Number.isInteger(cap) || cap < 0 || cap > 1000) bad = `端点 ${eid} 的最大在途数需为 0~1000 的整数`;
+    settings.push({ endpoint_id: eid, service_ms: svc, max_inflight: cap });
+  });
+  if (bad) return toast(bad);
+  try {
+    const l = await api("/api/lab/settings", { method: "POST", body: JSON.stringify({ settings }) });
+    renderLab(l);
+    toast("演练参数已应用：之后的派发按新耗时 / 新名额执行", true);
+  } catch (e) { toast(e.message); }
+};
+
+labPoll();
+setInterval(labPoll, 250);
 
 $("btnSample").onclick = () => {
   $("sliceInput").value = JSON.stringify(SAMPLE, null, 2);
